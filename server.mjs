@@ -1,19 +1,26 @@
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { assertContracts, registerRpc } from './sdk/harness/contracts.mjs'
-import { createStore } from './src/store.mjs'
-import { createMetrics } from './src/metrics.mjs'
-import { buildLegacyStats } from './src/legacy.mjs'
-import { startWallpaperServer } from './src/wallpaper-server.mjs'
-import { parseToolMessages } from './src/tool-history.mjs'
-import { messagesWorking } from './src/session-state.mjs'
-import { applyMotionSignals } from './src/motion-signals.mjs'
-import { applyWallpaperActivity } from './src/wallpaper-activity.mjs'
-import { createConnections } from './src/conn.mjs'
+
+// Studio 加载插件时只给 server.mjs 的入口 URL 加 ?instance=UUID，
+// 静态 import 的 ./src/*.mjs 会按解析后的规范 URL 进入 Node ESM 缓存，
+// 之后管理面板的 reload 永远不会重新拉取——src 改了也要重启 Studio 才生效。
+// 这里改成带随机 query 的顶层 await 动态 import：插件代码在模块顶层加载，
+// 每次 reload 都强制重新解析全部 src 模块，绕过模块缓存。
+const moduleBust = randomUUID()
+const { createStore } = await import(`./src/store.mjs?b=${moduleBust}`)
+const { createMetrics } = await import(`./src/metrics.mjs?b=${moduleBust}`)
+const { buildLegacyStats } = await import(`./src/legacy.mjs?b=${moduleBust}`)
+const { startWallpaperServer } = await import(`./src/wallpaper-server.mjs?b=${moduleBust}`)
+const { parseToolMessages } = await import(`./src/tool-history.mjs?b=${moduleBust}`)
+const { messagesWorking } = await import(`./src/session-state.mjs?b=${moduleBust}`)
+const { applyMotionSignals } = await import(`./src/motion-signals.mjs?b=${moduleBust}`)
+const { applyWallpaperActivity } = await import(`./src/wallpaper-activity.mjs?b=${moduleBust}`)
+const { createConnections } = await import(`./src/conn.mjs?b=${moduleBust}`)
 
 const contract = assertContracts(JSON.parse(readFileSync(new URL('./contracts/plugin.json', import.meta.url), 'utf8')))
-const VERSION = '0.10.10'
+const VERSION = '0.10.12'
 
 const SESSION_POLL_MS = 8000
 const USAGE_POLL_MS = 30000
@@ -148,7 +155,9 @@ export function apply(ctx) {
         const res = await host.sessions.messages(meta.id, { limit: 40 })
         const messages = Array.isArray(res && res.messages) ? res.messages : []
         const plans = Array.isArray(res && res.taskPlans) ? res.taskPlans : []
-        if (plans[0]) store.setPlan(meta.id, plans[0])
+        // Studio 返回的 taskPlans 按 created_at 升序，plans[0] 是最旧的；
+        // 必须取最后一份（最新回合）。store.setPlan 另有防回退守卫兜底。
+        if (plans.length) store.setPlan(meta.id, plans[plans.length - 1])
         const at = now()
         const lastActive = Number(meta.lastActive) || 0
         const lastActiveSec = lastActive > 1e12 ? lastActive / 1000 : lastActive
@@ -313,7 +322,28 @@ export function apply(ctx) {
     try {
       const data = await run.host.request('/api/hermes/skills/usage/stats')
       const top = Array.isArray(data && data.top_skills) ? data.top_skills : []
-      store.setSkills(top[0] ? { name: top[0].skill, count: top[0].total_count || top[0].count } : null, top)
+      // top_skills 按 7 天累计次数排序，不是「最近使用」。
+      // 「当前技能」必须按 last_used_at 取最近一次调用的那个。
+      let recent = null
+      for (const s of top) {
+        const at = Number(s.last_used_at) || 0
+        if (at && (!recent || at > (Number(recent.last_used_at) || 0))) recent = s
+      }
+      // 实时信号（tool.started 里的 Skill 调用）比轮询更新，别被轮询覆盖回去。
+      const live = store.skills.current
+      const keepLive = live && live.live && now() - (live.at || 0) < 120000
+      if (!keepLive) {
+        store.setSkills(recent
+          ? {
+              name: recent.skill,
+              count: recent.total_count || recent.count || 0,
+              at: (Number(recent.last_used_at) || 0) * 1000 || null,
+              agent: null,
+              action: (recent.manage_count || 0) > 0 && (recent.view_count || 0) === 0 ? 'manage' : 'view',
+              live: false
+            }
+          : null, top)
+      }
     } catch (error) {
       ctx.log.warn('skills poll failed: ' + String((error && error.message) || error))
     }

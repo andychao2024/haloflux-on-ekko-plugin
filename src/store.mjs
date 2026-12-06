@@ -188,17 +188,28 @@ export function createStore() {
       status: s.status || 'pending'
     }))
     const done = steps.filter((s) => s.status === 'completed').length
+    const ts = Number(plan.updated_at) || Date.now()
+    const prev = plans.get(sessionId)
+    // 防回退守卫：同 plan_id 只接受更高 revision；新 plan_id 只接受不更旧的
+    // updated_at。Studio 的 taskPlans 列表按 created_at 升序返回，旧实现直接
+    // 取 plans[0]（最旧），导致 HUD 一直显示上一回合的计划。
+    if (prev) {
+      const samePlan = String(plan.plan_id || '') === String(prev.planId || '')
+      if (samePlan ? (Number(plan.revision) || 0) <= (prev.revision || 0)
+        : ts < (prev.ts || 0)) return
+    }
     plans.set(sessionId, {
       sessionId,
       profile: st.profile,
       agent: st.agent,
       title: (sessions.get(sessionId) || {}).title || null,
+      planId: plan.plan_id || null,
       state: plan.execution_state || 'running',
       revision: plan.revision || 0,
       steps,
       done,
       total: steps.length,
-      ts: plan.updated_at || Date.now()
+      ts
     })
   }
 
@@ -288,6 +299,24 @@ export function createStore() {
     skills.current = current || null
     skills.top = Array.isArray(top) ? top.slice(0, 8) : []
     skills.fetchedAt = Date.now()
+  }
+
+  /**
+   * 实时技能信号：conn 收到 tool.started 里的 Skill 调用时调用。
+   * current 始终显示「最近一次技能调用」，带真实时间戳与会话，
+   * 让 HUD 能显示 使用中 / N秒前；60 秒内视为 active。
+   */
+  function noteSkill(sessionId, skill) {
+    if (!skill || !skill.name) return
+    skills.current = {
+      name: String(skill.name),
+      count: Number(skill.count) || 0,
+      at: Date.now(),
+      sessionId: sessionId || null,
+      agent: (sessions.get(sessionId || '') || {}).agent || null,
+      action: skill.action || 'view',
+      live: true
+    }
   }
 
   function visibleProfiles(profiles) {
@@ -465,7 +494,7 @@ export function createStore() {
   return {
     sessions, streams, plans, tools, events, usage, skills, rate,
     upsertSessions, streamFor, appendDelta, setWorking, noteTool, setPlan,
-    addEvent, setUsage, setRate, setSkills, setSessionUsage, setContextLimit, setToolHistory,
+    addEvent, setUsage, setRate, setSkills, noteSkill, setSessionUsage, setContextLimit, setToolHistory,
     finishTool, noteSignal, motion,
     backfillStream, markLive, snapshot
   }

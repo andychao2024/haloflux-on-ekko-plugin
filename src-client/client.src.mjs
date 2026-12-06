@@ -267,7 +267,13 @@ export async function mount(root, ctx) {
       return
     }
     if (name === 'plan.updated') {
-      slot.plan = event.task_plan || event.plan || slot.plan
+      const incoming = event.task_plan || event.plan || null
+      // 防回退：迟到的旧 revision 不覆盖已收到的新计划。
+      if (incoming && (!slot.plan
+        || (Number(incoming.revision) || 0) >= (Number(slot.plan.revision) || 0)
+        || String(incoming.plan_id || '') !== String(slot.plan.plan_id || ''))) {
+        slot.plan = incoming
+      }
       return
     }
     if (name === 'resumed') {
@@ -284,7 +290,12 @@ export async function mount(root, ctx) {
       // 不等 10 分钟保鲜窗口过期。
       if (slot.working) verifyResume(sessionId, slot)
       const plans = Array.isArray(event.taskPlans) ? event.taskPlans : []
-      if (plans[0]) slot.plan = plans[0]
+      // Studio 返回的 taskPlans 按 created_at 升序，plans[0] 是最旧的；
+      // 取最后一份（最新回合），并且不用更旧的回放覆盖已收到的 plan.updated。
+      if (plans.length) {
+        const latest = plans[plans.length - 1]
+        if (!slot.plan || (Number(latest.updated_at) || 0) >= (Number(slot.plan.updated_at) || 0)) slot.plan = latest
+      }
     }
   }
 
@@ -391,7 +402,12 @@ export async function mount(root, ctx) {
       backfillTried.add(meta.id)
       ctx.host.sessions.messages(meta.id, { limit: 8 }).then((res) => {
         const plans = Array.isArray(res && res.taskPlans) ? res.taskPlans : []
-        if (plans[0]) liveSlot(meta.id, meta).plan = plans[0]
+        // 同样取最新一份；已有更新的 plan.updated 时不回填旧计划。
+        if (plans.length) {
+          const slot = liveSlot(meta.id, meta)
+          const latest = plans[plans.length - 1]
+          if (!slot.plan || (Number(latest.updated_at) || 0) >= (Number(slot.plan.updated_at) || 0)) slot.plan = latest
+        }
         const messages = Array.isArray(res && res.messages) ? res.messages : []
         for (let i = messages.length - 1; i >= 0; i--) {
           const message = messages[i]

@@ -1,6 +1,6 @@
 {
   "name": "studio-plugin-haloflux-ai-link",
-  "version": "0.10.10",
+  "version": "0.10.12",
   "type": "module",
   "private": true,
   "scripts": {

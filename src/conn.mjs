@@ -69,6 +69,9 @@ export function createConnections({ host, store, log, max = 4, now = Date.now })
           type: 'tool/call', profile: entry.profile, agent: entry.agent,
           text: parsed.name, at
         })
+        // Skill 调用是「技能」行的实时来源：立即写入 store，
+        // 不等 60 秒一次的 usage/stats 轮询。
+        if (parsed.skill) store.noteSkill(sessionId, parsed.skill)
       } else {
         const hit = store.finishTool(sessionId, parsed.callId, parsed.name, parsed.state)
         // 没收到 started 的事件才补一条，避免每次完成都重复显示一条工具。
@@ -109,6 +112,8 @@ export function createConnections({ host, store, log, max = 4, now = Date.now })
     if (parsed.kind === 'resume') {
       store.setWorking(sessionId, parsed.working)
       mark(entry, parsed.working, at)
+      // Studio 返回的 taskPlans 按 created_at 升序；逐个 setPlan 时
+      // store 的防回退守卫保证最终留下最新的一份。
       for (const plan of parsed.plans) store.setPlan(sessionId, plan)
       store.noteSignal(sessionId, at)
     }

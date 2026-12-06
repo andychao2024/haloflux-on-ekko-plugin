@@ -110,12 +110,19 @@ export function buildLegacyStats(snap, host, version) {
       toolAgents: [...new Set(recentTools.map((t) => t.agent).filter(Boolean))],
       recentCalls: null,
       currentSkill: snap.skills && snap.skills.current
-        ? { name: snap.skills.current.name, agent: null, action: null, at: null, ageSec: null, active: false }
+        ? (() => {
+            const c = snap.skills.current
+            const at = Number(c.at) || null
+            const ageSec = at ? Math.max(0, Math.round((now - at) / 1000)) : null
+            // 60 秒内刚调用过视为「使用中」；实时信号(live)优先。
+            const active = c.live === true || (ageSec !== null && ageSec <= 60)
+            return { name: c.name, agent: c.agent || null, action: c.action || null, at, ageSec, active }
+          })()
         : null,
       skills: (snap.skills && Array.isArray(snap.skills.top) ? snap.skills.top : []).map((s) => ({
         name: s.skill || s.name,
         count: s.total_count || s.count || 0,
-        lastAt: null
+        lastAt: s.last_used_at ? Number(s.last_used_at) * 1000 : null
       })),
       daily: (usage.daily || []).map((d) => ({ date: d.date, tokens: d.tokens, sessions: 0 })),
       streams: streams.map((s) => {
