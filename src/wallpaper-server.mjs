@@ -3,8 +3,8 @@
  *
  * - 页面与脚本直接来自仓库内的 page-src 快照，音频使用 assets/bgm.mp3
  * - /stats 返回与原 docker 版一致的兼容结构，由调用方注入数据源
- * - 默认绑定 0.0.0.0；页面与 /stats 需要访问密钥，静态资源公开
- *   （与 docker 版一致，避免 iframe 子资源因 Cookie 限制被 401）
+ * - 必须提供访问密钥（token 为空时一律拒绝，不开放匿名访问）；静态资源
+ *   （js/css/音频等）公开，避免 iframe 子资源因 Cookie 限制被 401
  */
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -145,17 +145,38 @@ function loadFiles(display) {
   }
 }
 
+// 页面/脚本全为内联，CSP 必须放行 'unsafe-inline'；音频经 data: 提供，
+// 媒体源需允许 data:/blob:；connect-src 仅限同源（/stats 走本服务）。
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
+  "connect-src 'self'",
+  "base-uri 'none'",
+  "object-src 'none'",
+  "frame-ancestors 'self'"
+].join('; ')
+
+const SECURITY_HEADERS = {
+  'Content-Security-Policy': CSP,
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff'
+}
+
 function send(res, status, type, body, extra = {}) {
   res.writeHead(status, Object.assign({
     'Content-Type': type,
-    'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff'
-  }, extra))
+    'Cache-Control': 'no-store'
+  }, SECURITY_HEADERS, extra))
   res.end(body)
 }
 
+// 访问密钥为空时一律拒绝（不再「空 token = 放行」）：服务端不会以开放模式运行。
 function tokenOk(candidate, token) {
-  if (!token) return true
+  if (!token) return false
   const a = createHash('sha256').update(String(candidate || '')).digest()
   const b = createHash('sha256').update(String(token)).digest()
   return timingSafeEqual(a, b)
@@ -166,7 +187,10 @@ function parseCookies(req) {
   for (const part of String(req.headers.cookie || '').split(';')) {
     const i = part.indexOf('=')
     if (i < 0) continue
-    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim())
+    // 畸形百分号编码不应让整个请求抛 URIError（会变成未捕获拒绝）
+    let value = part.slice(i + 1).trim()
+    try { value = decodeURIComponent(value) } catch (_) { /* 保留原始值 */ }
+    out[part.slice(0, i).trim()] = value
   }
   return out
 }
@@ -198,8 +222,8 @@ button{font:inherit;padding:6px 12px;background:#98e0cf;color:#08110d;border:0;c
 /**
  * @param {object} options
  * @param {number} options.port
- * @param {string} options.host
- * @param {string} options.token 访问密钥；空字符串表示开放模式
+ * @param {string} options.host 监听地址；默认 0.0.0.0（反向代理/局域网可访问）
+ * @param {string} options.token 访问密钥；必须非空（空字符串会让所有受保护路由 401）
  * @param {() => Promise<object>} options.getStats 返回 docker /stats 结构
  * @returns {Promise<{port:number,url:string,close:()=>Promise<void>}>}
  */
@@ -234,7 +258,8 @@ export function startWallpaperServer({ port, host = '0.0.0.0', token = '', displ
     const isAsset = /\.[a-z0-9]+$/i.test(path) && path !== '/index.html'
     const needsAuth = !isAsset && path !== '/health'
     const setCookie = []
-    if (needsAuth && token) {
+    if (needsAuth) {
+      // token 为空时 tokenOk 恒为 false：没有正确密钥一律拒绝，不再开放模式。
       const provided = providedToken(req, url)
       if (!tokenOk(provided, token)) {
         if (path === '/stats') {
@@ -246,7 +271,7 @@ export function startWallpaperServer({ port, host = '0.0.0.0', token = '', displ
       }
       const fromQuery = url.searchParams.get('k') || url.searchParams.get('token')
       if (fromQuery && tokenOk(fromQuery, token)) {
-        setCookie.push(`${COOKIE}=${encodeURIComponent(fromQuery)}; Path=/; Max-Age=2592000; SameSite=Lax`)
+        setCookie.push(`${COOKIE}=${encodeURIComponent(fromQuery)}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax`)
       }
     }
     const headers = setCookie.length ? { 'Set-Cookie': setCookie } : {}

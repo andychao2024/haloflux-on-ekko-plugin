@@ -74,6 +74,10 @@
           "minimum": 1024,
           "maximum": 65535
         },
+        "wallpaperLocalOnly": {
+          "type": "boolean",
+          "description": "仅监听本机回环地址 127.0.0.1（只有宿主反代如 Lucky 可访问，最安全）；默认 false 表示监听所有网卡，局域网/外网反代可直连。"
+        },
         "wallpaperToken": {
           "type": "string",
           "description": "壁纸服务访问密钥；首次安装随机生成，可在设置中修改。",
@@ -93,6 +97,7 @@
         "toolRows",
         "wallpaper",
         "wallpaperPort",
+        "wallpaperLocalOnly",
         "wallpaperToken"
       ],
       "additionalProperties": false

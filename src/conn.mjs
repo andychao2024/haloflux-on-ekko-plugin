@@ -31,7 +31,9 @@ export function createConnections({ host, store, log, max = 4, now = Date.now })
     const stream = store.streamFor(entry.sessionId)
     entry.working = !!working
     entry.ts = at
-    if (stream.agent) entry.agent = stream.agent
+    // streamFor 在会话尚未 upsert 时会建一个 agent='unknown' 的占位 stream，
+    // 不能用它覆盖真实的 agent 名（否则实时槽的 agent 会短暂变 unknown）。
+    if (stream.agent && stream.agent !== 'unknown') entry.agent = stream.agent
     if (stream.profile) entry.profile = stream.profile
     if (!entry.title) entry.title = (store.sessions.get(entry.sessionId) || {}).title || ''
   }

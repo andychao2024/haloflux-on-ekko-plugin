@@ -385,10 +385,18 @@ export async function mount(root, ctx) {
       if (handles.has(meta.id)) continue
       try {
         // connect 挂住同样会卡住 stats() 的 await 链（ensureLive 在 statsBusy 区间内执行）
+        // 超时返回 null 时底层 connect 可能稍后才真正建立：此时若仍把迟到的句柄留在
+        // 后台会泄漏连接，且其回调会把事件写回已不再关注的会话。用 keep 校验。
         const handle = await withTimeout(ctx.host.sessions.connect(meta.id, (event) => {
+          if (!keep.has(meta.id) || !handles.has(meta.id)) return
           try { onLiveEvent(meta.id, meta, event) } catch (_) { /* ignore */ }
         }), 8000)
         if (!handle) throw new Error('connect timeout')
+        if (!keep.has(meta.id)) {
+          // 等待期间该会话已不再关注：立刻关闭，避免悬挂句柄
+          try { if (handle.close) handle.close() } catch (_) { /* ignore */ }
+          throw new Error('session no longer tracked')
+        }
         handles.set(meta.id, handle)
         liveSlot(meta.id, meta)
       } catch (_) { /* ignore */ }
@@ -693,6 +701,7 @@ function mountSettings(root, ctx) {
     <label>壁纸端口
       <input id="hls-wallpaper-port" type="number" min="1024" max="65535" step="1" value="8790">
     </label>
+    <label><input type="checkbox" id="hls-wallpaper-localonly"> 仅允许本机访问（只监听 127.0.0.1；Lucky 等本机反代仍可访问，其他设备需经反代，最安全）</label>
     <label>访问密钥
       <input id="hls-wallpaper-token" type="text" maxlength="128" style="flex:1;min-width:220px;padding:4px 8px;border-radius:6px;background:rgba(255,255,255,.06);color:inherit;border:1px solid rgba(255,255,255,.2)">
       <button type="button" id="hls-wallpaper-random">随机</button>
@@ -734,6 +743,7 @@ function mountSettings(root, ctx) {
   const showIconBox = wrap.querySelector('#hls-show-icon')
   const wallpaperBox = wrap.querySelector('#hls-wallpaper')
   const wallpaperPortBox = wrap.querySelector('#hls-wallpaper-port')
+  const wallpaperLocalOnlyBox = wrap.querySelector('#hls-wallpaper-localonly')
   const wallpaperTokenBox = wrap.querySelector('#hls-wallpaper-token')
   const wallpaperUrl = wrap.querySelector('#hls-wallpaper-url')
   const wallpaperViewers = wrap.querySelector('#hls-wallpaper-viewers')
@@ -792,6 +802,7 @@ function mountSettings(root, ctx) {
     showIconBox.checked = !(s && s.showIcon === false)
     wallpaperBox.checked = !!(s && s.wallpaper)
     wallpaperPortBox.value = String(clampInt(s && s.wallpaperPort, 1024, 65535, 8790))
+    wallpaperLocalOnlyBox.checked = !!(s && s.wallpaperLocalOnly)
     wallpaperTokenBox.value = (s && typeof s.wallpaperToken === 'string') ? s.wallpaperToken : ''
     updateWallpaperUrl()
     animBox.checked = !(s && s.anim === false)
@@ -812,6 +823,7 @@ function mountSettings(root, ctx) {
         showIcon: !!showIconBox.checked,
         wallpaper: !!wallpaperBox.checked,
         wallpaperPort: clampInt(wallpaperPortBox.value, 1024, 65535, 8790),
+        wallpaperLocalOnly: !!wallpaperLocalOnlyBox.checked,
         wallpaperToken: wallpaperTokenBox.value.trim(),
         anim: !!animBox.checked,
         gpu: !!gpuBox.checked,
@@ -846,6 +858,8 @@ function mountSettings(root, ctx) {
 const RUNNING_WINDOW_MS = 30 * 60 * 1000
 const ARG_KEYS = ['command', 'file_path', 'path', 'pattern', 'query', 'url',
   'prompt', 'description', 'session_id', 'sessionId', 'skill', 'tool', 'action', 'glob']
+// 敏感参数键：兜底取「任意字符串字段」时跳过，避免把 token / 密码等显示到看板。
+const SENSITIVE_KEY_RE = /(token|password|passwd|secret|api[-_]?key|^key$|authorization|auth|bearer|credential|cookie|private[-_]?key|access[-_]?key|session[-_]?key)/i
 
 /** 与 docker 版一致：从工具参数对象里挑一个最有代表性的一行摘要。 */
 export function toolArg(input) {
@@ -857,6 +871,7 @@ export function toolArg(input) {
   }
   if (v === null) {
     for (const key of Object.keys(input)) {
+      if (SENSITIVE_KEY_RE.test(key)) continue
       if (typeof input[key] === 'string' && input[key].trim()) { v = input[key]; break }
     }
   }

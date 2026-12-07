@@ -20,7 +20,7 @@ const { applyWallpaperActivity } = await import(`./src/wallpaper-activity.mjs?b=
 const { createConnections } = await import(`./src/conn.mjs?b=${moduleBust}`)
 
 const contract = assertContracts(JSON.parse(readFileSync(new URL('./contracts/plugin.json', import.meta.url), 'utf8')))
-const VERSION = '0.10.12'
+const VERSION = '0.10.13'
 
 const SESSION_POLL_MS = 8000
 const USAGE_POLL_MS = 30000
@@ -105,6 +105,7 @@ export function apply(ctx) {
 
   let wallpaper = null
   let wallpaperPort = 0
+  let wallpaperHost = ''
   let wallpaperToken = ''
   let wallpaperTokenCurrent = ''
   let wallpaperBusy = null
@@ -138,6 +139,7 @@ export function apply(ctx) {
     const current = wallpaper
     wallpaper = null
     wallpaperPort = 0
+    wallpaperHost = ''
     wallpaperTokenCurrent = ''
     wallpaperDisplayKey = ''
     try { await liveConn.closeAll() } catch (_) { /* ignore */ }
@@ -219,6 +221,9 @@ export function apply(ctx) {
     await wallpaperConfigReady
     const want = !!settings.wallpaper
     const port = clampInt(settings.wallpaperPort, 1024, 65535, WALLPAPER_PORT_DEFAULT)
+    // 监听地址：默认 0.0.0.0（局域网 / Lucky / 反代都能访问）；
+    // 可选 'loopback' 只监听 127.0.0.1（仅本机反代如 Lucky host 网络可访问，更安全）。
+    const host = settings.wallpaperLocalOnly === true ? '127.0.0.1' : '0.0.0.0'
     const token = (typeof settings.wallpaperToken === 'string' && settings.wallpaperToken.trim()) || wallpaperToken
     const display = wallpaperDisplay(settings)
     const displayKey = JSON.stringify(display)
@@ -227,13 +232,14 @@ export function apply(ctx) {
       wallpaperError = ''
       return false
     }
-    if (wallpaper && wallpaperPort === port && wallpaperTokenCurrent === token && wallpaperDisplayKey === displayKey) return true
+    if (wallpaper && wallpaperPort === port && wallpaperHost === host && wallpaperTokenCurrent === token && wallpaperDisplayKey === displayKey) return true
     if (wallpaperBusy) { try { await wallpaperBusy } catch (_) { /* ignore */ } }
     wallpaperBusy = (async () => {
       await stopWallpaper()
       try {
         wallpaper = await startWallpaperServer({
           port,
+          host,
           token,
           display,
           getStats: () => {
@@ -244,6 +250,7 @@ export function apply(ctx) {
           }
         })
         wallpaperPort = port
+        wallpaperHost = host
         wallpaperTokenCurrent = token
         wallpaperToken = token
         wallpaperDisplayKey = displayKey
@@ -253,6 +260,7 @@ export function apply(ctx) {
       } catch (error) {
         wallpaper = null
         wallpaperPort = 0
+        wallpaperHost = ''
         wallpaperDisplayKey = ''
         wallpaperError = String((error && error.message) || error)
         ctx.log.warn('wallpaper server failed: ' + wallpaperError)
@@ -420,7 +428,13 @@ export function apply(ctx) {
     return now() - lastViewerAt < ms
   }
 
-  const metricTimer = setInterval(() => { if (viewerActive()) metrics.sample() }, 2000)
+  // 采样读 /proc、/sys，任何一次异常都不能冒泡成未捕获异常拖垮宿主进程。
+  const sampleSafe = () => {
+    try { metrics.sample() } catch (error) {
+      ctx.log.warn('metrics sample failed: ' + String((error && error.message) || error))
+    }
+  }
+  const metricTimer = setInterval(() => { if (viewerActive()) sampleSafe() }, 2000)
 
   ctx.lifecycle.add(() => {
     clearInterval(metricTimer)
@@ -432,11 +446,11 @@ export function apply(ctx) {
   wallpaperConfigReady.then((cfg) => {
     if (!cfg || !cfg.enabled) return
     return ensureWallpaper(Object.assign({}, cfg.display || {}, {
-      wallpaper: true, wallpaperPort: cfg.port, wallpaperToken: cfg.token
+      wallpaper: true, wallpaperPort: cfg.port, wallpaperLocalOnly: cfg.localOnly === true, wallpaperToken: cfg.token
     }))
   }).catch(() => { /* ignore */ })
 
-  metrics.sample()
+  try { metrics.sample() } catch (error) { ctx.log.warn('metrics sample failed: ' + String((error && error.message) || error)) }
 
 
   async function roleOf(run) {
@@ -515,9 +529,8 @@ export function apply(ctx) {
 
   async function buildStats(run, options = {}) {
     lastViewerAt = now()
-    const role = roleCache.has(run.identity.userId) ? roleOf(run) : null
-    if (!roleCache.has(run.identity.userId)) roleOf(run).catch(() => {})
-    const resolved = role && role.then ? await role : role
+    // roleOf 内部有 60 秒缓存，这里统一 await 一次即可，避免重复调用与悬挂。
+    const resolved = await roleOf(run)
     const profiles = resolved === 'super_admin' ? null : [run.identity.profile || 'default']
     // 壁纸 /stats 不能等待 Studio 后台 host 请求：没有插件页时这些请求
     // 可能一直挂起。先返回缓存/实时连接数据，再在后台刷新；插件页 RPC
@@ -638,11 +651,16 @@ export function apply(ctx) {
   // 多 agent 满载时（Studio 会话列表聚合 + pollRate 多会话用量）服务端聚合次数减半，
   // 避免 Node 单线程事件循环被占导致 RPC 排队、页面端采样超时闪离线。
   // 壁纸 /stats 走 live 模式，不在缓存范围内。
-  let statsCache = { at: 0, data: null }
+  // 缓存键必须带上「可见 profile 范围」：超管看到全部 profile、普通用户只看自己，
+  // 若共用同一份缓存会把超管视角的数据返回给普通用户。
+  const statsCache = new Map()
   registerRpc(ctx, contract, 'stats', async (_input, run) => {
-    if (statsCache.data && now() - statsCache.at < 500) return statsCache.data
+    const isSuper = (await roleOf(run)) === 'super_admin'
+    const cacheKey = isSuper ? '*' : (run.identity.profile || 'default')
+    const hit = statsCache.get(cacheKey)
+    if (hit && now() - hit.at < 500) return hit.data
     const data = await buildStats(run)
-    statsCache = { at: now(), data }
+    statsCache.set(cacheKey, { at: now(), data })
     return data
   })
 
@@ -669,6 +687,7 @@ export function apply(ctx) {
       showIcon: saved.showIcon !== false,
       wallpaper: !!saved.wallpaper,
       wallpaperPort: clampInt(saved.wallpaperPort, 1024, 65535, WALLPAPER_PORT_DEFAULT),
+      wallpaperLocalOnly: saved.wallpaperLocalOnly === true,
       wallpaperToken: wallpaperToken,
       toolRows: clampInt(saved.toolRows, TOOL_ROWS_MIN, TOOL_ROWS_MAX, TOOL_ROWS_DEFAULT),
       agentRows: clampInt(saved.agentRows, AGENT_ROWS_MIN, AGENT_ROWS_MAX, AGENT_ROWS_DEFAULT),
@@ -698,6 +717,7 @@ export function apply(ctx) {
       showIcon,
       wallpaper: !!input.wallpaper,
       wallpaperPort: clampInt(input.wallpaperPort, 1024, 65535, WALLPAPER_PORT_DEFAULT),
+      wallpaperLocalOnly: input.wallpaperLocalOnly === true,
       wallpaperToken: token,
       toolRows: clampInt(input.toolRows, TOOL_ROWS_MIN, TOOL_ROWS_MAX, TOOL_ROWS_DEFAULT),
       agentRows: clampInt(input.agentRows, AGENT_ROWS_MIN, AGENT_ROWS_MAX, AGENT_ROWS_DEFAULT),
@@ -710,6 +730,7 @@ export function apply(ctx) {
       await ctx.state.plugin.set('wallpaper', {
         enabled: savedSettings.wallpaper,
         port: savedSettings.wallpaperPort,
+        localOnly: savedSettings.wallpaperLocalOnly,
         token,
         display: wallpaperDisplay(savedSettings)
       })

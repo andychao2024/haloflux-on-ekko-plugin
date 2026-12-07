@@ -8,6 +8,8 @@
 const RUNNING_WINDOW_MS = 30 * 60 * 1000
 const ARG_KEYS = ['command', 'file_path', 'path', 'pattern', 'query', 'url',
   'prompt', 'description', 'session_id', 'sessionId', 'skill', 'tool', 'action', 'glob']
+// 敏感参数键：兜底取「任意字符串字段」时跳过，避免把 token / 密码等显示到看板。
+const SENSITIVE_KEY_RE = /(token|password|passwd|secret|api[-_]?key|^key$|authorization|auth|bearer|credential|cookie|private[-_]?key|access[-_]?key|session[-_]?key)/i
 
 /** 与 docker 版一致：从工具参数对象里挑一个最有代表性的一行摘要。 */
 export function toolArg(input) {
@@ -19,6 +21,7 @@ export function toolArg(input) {
   }
   if (v === null) {
     for (const key of Object.keys(input)) {
+      if (SENSITIVE_KEY_RE.test(key)) continue
       if (typeof input[key] === 'string' && input[key].trim()) { v = input[key]; break }
     }
   }
