@@ -20,7 +20,7 @@ const { applyWallpaperActivity } = await import(`./src/wallpaper-activity.mjs?b=
 const { createConnections } = await import(`./src/conn.mjs?b=${moduleBust}`)
 
 const contract = assertContracts(JSON.parse(readFileSync(new URL('./contracts/plugin.json', import.meta.url), 'utf8')))
-const VERSION = '0.10.14'
+const VERSION = '0.10.15'
 
 const SESSION_POLL_MS = 8000
 const USAGE_POLL_MS = 30000

@@ -10,5 +10,15 @@ jobs:
           node-version: 24
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm run harness:check
-      - run: npm run build --if-present
+      - name: Unit tests
+        run: npm test
+      - name: Build (page + client)
+        run: npm run build --if-present
+      - name: Build output must be deterministic (client.mjs unchanged)
+        run: |
+          if [ -n "$(git status --porcelain client.mjs)" ]; then
+            echo "::error::client.mjs 与仓库提交不一致——请本地运行 npm run build 后一起提交。"
+            git --no-pager diff --stat client.mjs
+            exit 1
+          fi
       - run: npm run harness:check
