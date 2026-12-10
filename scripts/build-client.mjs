@@ -4,11 +4,16 @@
  * 相对 import 会报 “base scheme isn't hierarchical”。这里把舞台 HTML
  * 直接内联成常量，生成最终的 client.mjs。
  */
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+// page-html.mjs 是构建中间产物、不纳入版本库：必须先跑 build-page 生成。
+if (!existsSync(join(root, 'page-html.mjs'))) {
+  console.error('缺少 page-html.mjs（构建中间产物，不入库）。请先执行：node scripts/build-page.mjs')
+  process.exit(1)
+}
 const src = readFileSync(join(root, 'src-client/client.src.mjs'), 'utf8')
 // 会话历史解析器与单元测试共用同一份源码，这里去掉 export 后内联进单文件客户端
 const toolHistory = readFileSync(join(root, 'src/tool-history.mjs'), 'utf8')
