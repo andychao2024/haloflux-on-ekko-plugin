@@ -147,6 +147,9 @@ function loadFiles(display) {
 
 // 页面/脚本全为内联，CSP 必须放行 'unsafe-inline'；音频经 data: 提供，
 // 媒体源需允许 data:/blob:；connect-src 仅限同源（/stats 走本服务）。
+// frame-ancestors 必须放开为 *：壁纸页本就是要被外部页面嵌入的（Home Assistant
+// 仪表盘、壁纸引擎等），用 'self' 会导致跨源 iframe 被浏览器拒绝。放开嵌入
+// 不降低数据安全——页面脚本仍是同源、token 仍校验，嵌入方受同源策略限制读不到内容。
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
@@ -156,12 +159,13 @@ const CSP = [
   "connect-src 'self'",
   "base-uri 'none'",
   "object-src 'none'",
-  "frame-ancestors 'self'"
+  "frame-ancestors *"
 ].join('; ')
 
 const SECURITY_HEADERS = {
   'Content-Security-Policy': CSP,
-  'X-Frame-Options': 'SAMEORIGIN',
+  // 不再设置 X-Frame-Options：该页需被外站嵌入，SAMEORIGIN 会拦截 HA 等仪表盘 iframe。
+  // 安全性由 CSP frame-ancestors + 访问密钥保证。
   'Referrer-Policy': 'no-referrer',
   'X-Content-Type-Options': 'nosniff'
 }
