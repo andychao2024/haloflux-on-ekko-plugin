@@ -4,6 +4,8 @@
 
 HALOFLUX ON Ekko 是基于 HALOFLUX 原作舞台的 Studio 插件：圆环、光束、扫描线、公式标注和 8 个数据面板，全部由 Studio 会话、工具调用、任务计划和本机指标驱动。
 
+![HALOFLUX ON Ekko 看板截图](images/ekko.jpg)
+
 > **推荐玩法**：[把看板用作桌面壁纸 / 屏保](docs/WALLPAPER.md)
 
 ## 亮点
