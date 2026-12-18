@@ -19,6 +19,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>try{if(window.self!==window.top)document.documentElement.classList.add("hl-embedded")}catch(e){document.documentElement.classList.add("hl-embedded")}</script>
 <title>HALOFLUX</title>
 <style>
 :root{
@@ -431,6 +432,12 @@ function resizeStage() {
   W = r.width; H = r.height;
   stage.width = W * DPR; stage.height = H * DPR;
   cx = W * 0.07; cy = H * 0.5;
+  // 移动版竖屏（含小屏手机与大屏高分屏）：整个场景（圆环+光网+卡片）
+  // 一起向左平移 15%，让圆环更居中、右侧不再只剩一条窄边。
+  // 横屏移动版沿用与桌面版一致的构图，保持原样。
+  var mvp = document.querySelector('meta[name="viewport"]');
+  if (window.matchMedia('(orientation: portrait)').matches &&
+      mvp && /viewport-fit=cover/.test(mvp.content || '')) cx -= W * 0.15;
   R = Math.max(H * 0.78, W * 0.30);
   RO = R + Math.max(90, Math.min(240, H * 0.3, W * 0.13)) * C.ringWidth;
   RMAX = Math.hypot(W - cx, H / 2) + 60;

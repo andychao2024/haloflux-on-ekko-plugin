@@ -131,13 +131,30 @@ function loadFiles(display) {
   const rawAi = readFileSync(join(root, 'page-src/ai-link.js'), 'utf8')
   const build = (rawAi.match(/var BUILD = '([^']+)'/) || [])[1] || 'v0.0'
   const ai = applyStageTheme(rawAi, stage)
-  const page = Buffer.from(pageHtml(applyStageTheme(readFileSync(join(root, 'page-src/index.html'), 'utf8'), stage), display))
+  const baseHtml = pageHtml(applyStageTheme(readFileSync(join(root, 'page-src/index.html'), 'utf8'), stage), display)
+  const page = Buffer.from(baseHtml)
   const wp = Buffer.from(applyStageTheme(readFileSync(join(root, 'page-src/wp.js'), 'utf8'), stage))
+  // 移动版：同一套页面 + 移动 viewport/PWA meta + mobile.css（放 </head> 前，优先级最高）
+  let mobileCss = ''
+  try { mobileCss = readFileSync(join(root, 'page-src/mobile.css'), 'utf8') } catch (_) { mobileCss = '' }
+  const mobileMeta =
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">' +
+    '<meta name="apple-mobile-web-app-capable" content="yes">' +
+    '<meta name="mobile-web-app-capable" content="yes">' +
+    '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">' +
+    '<meta name="theme-color" content="#08090b">'
+  const mobilePage = Buffer.from(
+    baseHtml
+      .replace(/<meta name="viewport"[^>]*>/i, mobileMeta)
+      .replace('</head>', `<style>${mobileCss}</style></head>`)
+  )
   return {
     build,
     files: {
       '/': { body: page, type: MIME['.html'] },
       '/index.html': { body: page, type: MIME['.html'] },
+      '/mobile.html': { body: mobilePage, type: MIME['.html'] },
+      '/m': { body: mobilePage, type: MIME['.html'] },
       '/wp.js': { body: wp, type: MIME['.js'] },
       '/ai-link.js': { body: Buffer.from(ai), type: MIME['.js'] },
       '/audio/sw421k.mp3': { body: readFileSync(join(root, 'assets/bgm.mp3')), type: MIME['.mp3'] }
@@ -259,7 +276,7 @@ export function startWallpaperServer({ port, host = '0.0.0.0', token = '', displ
       return
     }
 
-    const isAsset = /\.[a-z0-9]+$/i.test(path) && path !== '/index.html'
+    const isAsset = /\.[a-z0-9]+$/i.test(path) && path !== '/index.html' && path !== '/mobile.html'
     const needsAuth = !isAsset && path !== '/health'
     const setCookie = []
     if (needsAuth) {
@@ -294,6 +311,27 @@ export function startWallpaperServer({ port, host = '0.0.0.0', token = '', displ
         send(res, 503, 'application/json; charset=utf-8', JSON.stringify({ error: 'stats unavailable' }))
       }
       return
+    }
+    // 窄屏/触屏访问首页（/ 或 /index.html）时自动跳到移动版。
+    // 强制参数（二选一，任一生效）：
+    //   ?mobile=1            → 强制移动版
+    //   ?mobile=0 / view=desktop → 强制桌面版
+    //   ?view=mobile         → 强制移动版
+    // 无参数：按 UA 自动判断（手机/平板 → 移动版；桌面/壁纸引擎 → 桌面版）。
+    if ((path === '/' || path === '/index.html') && files['/mobile.html']) {
+      const view = String(url.searchParams.get('view') || '').toLowerCase()
+      const mobileParam = url.searchParams.get('mobile')
+      const mobileFlag = mobileParam !== null && !/^(0|false|off|no)$/i.test(String(mobileParam).trim())
+      const desktopFlag = (mobileParam !== null && /^(0|false|off|no)$/i.test(String(mobileParam).trim())) || view === 'desktop'
+      const ua = String(req.headers['user-agent'] || '')
+      const isMobileUA = /Android|iPhone|iPod|iPad|Mobile|HarmonyOS|Phone|webOS|BlackBerry|Opera Mini|IEMobile/i.test(ua)
+      const wantMobile = mobileFlag || view === 'mobile' || (!desktopFlag && isMobileUA)
+      if (wantMobile) {
+        const qs = url.search || ''
+        res.writeHead(302, Object.assign({ Location: '/mobile.html' + qs, 'Cache-Control': 'no-store' }, SECURITY_HEADERS))
+        res.end()
+        return
+      }
     }
     const file = files[path]
     if (!file) {

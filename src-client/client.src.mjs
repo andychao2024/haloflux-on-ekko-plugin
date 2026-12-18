@@ -132,7 +132,13 @@ export async function mount(root, ctx) {
 
   // 把原版页面挂到插件提供的 root 节点里（不要替换 document.body：
   // Studio 的插件宿主需要保留自己的根节点，替换会触发宿主重排/重挂载）。
-  const parsed = new DOMParser().parseFromString(pageWithTitle(PAGE_HTML, title), 'text/html')
+  // 窄屏或触屏设备使用移动版布局（横向滑动面板、安全区、100dvh）。
+  const useMobile = !!(
+    (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
+    Math.min(window.innerWidth || 9999, window.innerHeight || 9999) < 820
+  )
+  const baseHtml = (useMobile && typeof PAGE_HTML_MOBILE === 'string') ? PAGE_HTML_MOBILE : PAGE_HTML
+  const parsed = new DOMParser().parseFromString(pageWithTitle(baseHtml, title), 'text/html')
   const scripts = [...parsed.body.querySelectorAll('script')].map((el) => el.textContent)
   parsed.body.querySelectorAll('script').forEach((el) => el.remove())
 
@@ -705,6 +711,8 @@ function mountSettings(root, ctx) {
       <button type="button" id="hls-wallpaper-random">随机</button>
     </label>
     <div class="muted">壁纸地址：<span id="hls-wallpaper-url">http://127.0.0.1:8790/</span></div>
+    <div class="muted">移动版地址：<span id="hls-wallpaper-mobile-url">http://127.0.0.1:8790/mobile.html</span></div>
+    <div class="muted">访问者 UA 为手机/平板时自动进移动版；可在 URL 加 <code>?mobile=1</code> 强制移动版，<code>?mobile=0</code>（或 <code>?view=desktop</code>）强制桌面版。</div>
     <div class="muted">壁纸访问者：<span id="hls-wallpaper-viewers">0</span></div>
     <label>舞台配色
       <select id="hls-stage">
@@ -744,6 +752,7 @@ function mountSettings(root, ctx) {
   const wallpaperLocalOnlyBox = wrap.querySelector('#hls-wallpaper-localonly')
   const wallpaperTokenBox = wrap.querySelector('#hls-wallpaper-token')
   const wallpaperUrl = wrap.querySelector('#hls-wallpaper-url')
+  const wallpaperMobileUrl = wrap.querySelector('#hls-wallpaper-mobile-url')
   const wallpaperViewers = wrap.querySelector('#hls-wallpaper-viewers')
   const accessHost = () => {
     try {
@@ -757,7 +766,11 @@ function mountSettings(root, ctx) {
     const port = clampInt(wallpaperPortBox.value, 1024, 65535, 8790)
     const host = accessHost()
     const token = wallpaperTokenBox.value.trim()
-    wallpaperUrl.textContent = 'http://' + host + ':' + port + '/' + (token ? '?k=' + encodeURIComponent(token) : '')
+    const qs = token ? '?k=' + encodeURIComponent(token) : ''
+    wallpaperUrl.textContent = 'http://' + host + ':' + port + '/' + qs
+    if (wallpaperMobileUrl) {
+      wallpaperMobileUrl.textContent = 'http://' + host + ':' + port + '/mobile.html' + (token ? '?k=' + encodeURIComponent(token) + '&mobile=1' : '?mobile=1')
+    }
   }
   wallpaperPortBox.addEventListener('input', updateWallpaperUrl)
   wallpaperTokenBox.addEventListener('input', updateWallpaperUrl)

@@ -48,6 +48,21 @@ https://ekko.example.com:8443/?k=YOUR_TOKEN
 
 反向代理需要转发查询参数 `k` 和 Cookie；壁纸服务默认监听 `0.0.0.0`，也可在设置里勾选「仅允许本机访问」只监听 `127.0.0.1`（Lucky 与本插件在同机 host 网络时仍可正常反代）。建议只开放 HTTPS，并在路由器/防火墙中限制来源。
 
+### 移动版
+
+手机/平板访问上面的地址时会自动进入移动版（横竖屏自适应：竖屏舞台+面板网格铺满，横屏矮屏舞台+底部横向滑动卡片）。宽度 ≥1200px 的大屏/高分辨率设备会自动切到「大屏档」：头部与面板字号放大一档，面板改为按内容定高的 4 列网格，剩余高度留给舞台。也可以：
+
+```text
+# 直接打开移动版页面
+https://<你的域名>:<端口>/mobile.html?k=YOUR_TOKEN
+
+# 在首页地址上强制移动版 / 强制桌面版
+https://<你的域名>:<端口>/?k=YOUR_TOKEN&mobile=1
+https://<你的域名>:<端口>/?k=YOUR_TOKEN&mobile=0
+```
+
+> 设置页的「壁纸地址」下方也会显示对应的「移动版地址」可直接复制。
+
 ## 3. URL 参数总表
 
 多个参数用 `&` 连接，顺序不影响结果。
@@ -56,6 +71,8 @@ https://ekko.example.com:8443/?k=YOUR_TOKEN
 |---|---|---|---|
 | `k` | 访问密钥 | 页面和 `/stats` 的访问密钥 | `?k=YOUR_TOKEN` |
 | `token` | 访问密钥 | `k` 的别名，二选一即可 | `?token=YOUR_TOKEN` |
+| `mobile` | `1`、`0` | `1` 强制移动版；`0` 强制桌面版。不填时按设备自动（手机/平板→移动版，桌面/壁纸引擎→桌面版） | `?k=TOKEN&mobile=1` |
+| `view` | `mobile`、`desktop` | 同 `mobile` 的另一种写法（强制移动/桌面版） | `?k=TOKEN&view=mobile` |
 | `api` | URL 或 `/stats` URL | 覆盖 `/stats` 地址，适合页面不在壁纸服务同源时使用 | `?k=TOKEN&api=https://host:8790` |
 | `aihud` | `off`、`top-right`、`bottom-left` | HUD 位置；`off` 隐藏 HUD，适合纯净壁纸 | `?k=TOKEN&aihud=off` |
 | `preset` | `A`、`B`、`MINE` | 选择内置视觉预设；不填使用上次保存的预设 | `?k=TOKEN&preset=A` |

@@ -2684,12 +2684,21 @@
     }
 
     // 字号与格高随「实际显示行数 / 面板高度」缩放：行少时字大，行多时收紧
+    // 大屏档可通过 CSS 变量 --hl-ag-max-font / --hl-ag-cell 放宽上限
     var paneH = p.el.clientHeight || 0;
     var gap = shown.length > 6 ? 1 : 3;
     var rowH = paneH > 0 ? (paneH - gap * Math.max(0, shown.length - 1)) / Math.max(1, shown.length) : 12;
-    var agFs = Math.max(7, Math.min(10.5, rowH * 0.62));
+    var maxFs = 10.5, maxCell = 6;
+    try {
+      var pcs = getComputedStyle(p.el);
+      var vFs = parseFloat(pcs.getPropertyValue('--hl-ag-max-font'));
+      var vCell = parseFloat(pcs.getPropertyValue('--hl-ag-cell'));
+      if (isFinite(vFs) && vFs > 4) maxFs = vFs;
+      if (isFinite(vCell) && vCell > 3) maxCell = vCell;
+    } catch (err) { /* ignore */ }
+    var agFs = Math.max(7, Math.min(maxFs, rowH * 0.62));
     p.el.style.setProperty('--ag-font', agFs.toFixed(1) + 'px');
-    p.el.style.setProperty('--ag-cell', Math.max(3.5, Math.min(6, rowH * 0.42)).toFixed(1) + 'px');
+    p.el.style.setProperty('--ag-cell', Math.max(3.5, Math.min(maxCell, rowH * 0.42)).toFixed(1) + 'px');
 
     ensureAgentRows(p, Math.max(4, shown.length));
     for (var i = 0; i < p.rows.length; i++) {
@@ -2750,17 +2759,25 @@
     var r = c.getBoundingClientRect();
     if (r.width < 2 || r.height < 2) return null;
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    var w = Math.round(r.width), h = Math.round(r.height);
-    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
-      c.width = Math.round(w * dpr);
-      c.height = Math.round(h * dpr);
+    // 大屏（mobile.css 高分屏档）通过 --hl-pane-scale 放大画布内容：
+    // 后备分辨率不变，把绘图坐标系缩小同倍数再整体放大，字号/线宽一起变大。
+    var uiScale = 1;
+    try {
+      var cs = getComputedStyle(c.parentElement || p.el);
+      var sn = parseFloat(cs.getPropertyValue('--hl-pane-scale'));
+      if (isFinite(sn) && sn > 1) uiScale = Math.min(sn, 3);
+    } catch (err) { uiScale = 1; }
+    var w = Math.round(r.width / uiScale), h = Math.round(r.height / uiScale);
+    if (c.width !== Math.round(r.width * dpr) || c.height !== Math.round(r.height * dpr)) {
+      c.width = Math.round(r.width * dpr);
+      c.height = Math.round(r.height * dpr);
       p.ctx = null;
     }
     if (!p.ctx) {
       p.ctx = c.getContext('2d');
       if (!p.ctx) return null;
     }
-    p.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    p.ctx.setTransform(dpr * uiScale, 0, 0, dpr * uiScale, 0, 0);
     return { x: p.ctx, w: w, h: h };
   }
 
@@ -3482,10 +3499,12 @@
     c.style.cssText = 'position:fixed;top:9px;right:12px;z-index:140;display:flex;' +
       'align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;' +
       'max-width:calc(100vw - 20px);pointer-events:auto;';
-    // Keep the bar before .app so that, on phones, it can sit in normal flow
-    // and scroll away with the page instead of staying fixed over the title.
-    var app = document.querySelector('.app');
-    if (app && app.parentNode === document.body) document.body.insertBefore(c, app);
+    // Mount inside .stage (which is position:relative): desktop keeps it
+    // position:fixed at the viewport corner, while the mobile stylesheet can
+    // anchor it to the stage's top-right corner and let it float over the
+    // canvas instead of taking a whole row above the header.
+    var host = document.querySelector('.stage');
+    if (host) host.appendChild(c);
     else document.body.appendChild(c);
     return c;
   }

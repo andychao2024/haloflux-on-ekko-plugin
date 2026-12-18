@@ -1,0 +1,305 @@
+/* ============================================================
+   HALOFLUX ON Ekko · 移动端适配层（横竖屏 · 按比例自适应）
+   ------------------------------------------------------------
+   与 index.html 共用同一套 DOM / ai-link.js 渲染引擎，仅追加本样式。
+   思路（按比例自适应，而非固定纸条）：
+   - 竖屏：舞台按视口高度占约 56%，剩余空间给面板网格;
+           面板网格用 auto-rows 1fr 铺满剩余高度，列数随宽度自适应
+           (2 → 3 → 4 列)，卡片等比拉伸填满，不留大片空白
+   - 横屏矮屏：舞台填满，面板为底部网格
+   - 高度 100dvh + 安全区；触屏友好
+   build-page 会把本文件整体 <style> 注入到 mobile 页面末尾（优先级最高）。
+   ============================================================ */
+
+html, body {
+  overflow: hidden !important;
+  height: 100% !important;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* body 做成纵向 flex：.app 自适应填满整个视口。
+   之前 .app 直接写 100dvh，但它其实排在 topbar 下面，导致整页多出
+   一个 topbar 高度的溢出、底部面板被裁掉。改为 flex 后 .app 自动吃掉
+   剩余空间，无论头部多高（含 env(safe-area-inset-top)）都不会溢出。 */
+body {
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+/* 顶部音乐开关不再单独占一行：改为悬浮在舞台（.stage，position:relative）
+   右上角。桌面端仍是 position:fixed 在视口右上角，不受影响。 */
+#aix-topbar {
+  position: absolute !important;
+  top: 8px !important;
+  right: calc(env(safe-area-inset-right) + 10px) !important;
+  left: auto !important;
+  bottom: auto !important;
+  width: auto !important;
+  max-width: calc(100% - 20px) !important;
+  padding: 0 !important;
+  background: transparent !important;
+  pointer-events: none !important;
+  z-index: 140 !important;
+}
+#aix-topbar > #aix-bgm { pointer-events: auto !important; }
+
+.app {
+  display: grid !important;
+  flex: 1 1 auto !important;
+  grid-template-columns: minmax(0, 1fr) !important;
+  grid-template-rows: auto minmax(0, 1fr) auto !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+.app > * { min-width: 0; }
+
+/* ---- header：单行横向可滚，放小 ----
+   右侧加线性渐隐遮罩，暗示「还能继续左滑」，避免首屏 KPI 数字被硬切一半。 */
+header {
+  display: flex !important;
+  align-items: flex-end;
+  gap: 12px;
+  /* 刘海/状态栏安全区由 header 自己承担（音乐开关已移出文档流） */
+  padding: calc(env(safe-area-inset-top) + 8px) 14px 6px !important;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent 100%);
+}
+header::-webkit-scrollbar { display: none; }
+.brand { flex: none; }
+.brand h1 { font-size: 15px !important; letter-spacing: 1px; white-space: nowrap; }
+.brand p { display: none !important; }
+.kpi { flex: none; padding: 0 4px !important; }
+.kpi .k { font-size: 8px !important; }
+.kpi .v { font-size: 13px !important; }
+/* 窄屏（手机竖屏）：KPI 值再收一号，减少截断、首屏更完整 */
+@media (max-width: 620px) {
+  .kpi .v { font-size: 11px !important; }
+  .kpi .k { font-size: 7px !important; }
+  header { gap: 10px; }
+}
+
+.stage { height: auto !important; min-height: 0 !important; }
+#stage { width: 100% !important; height: 100% !important; }
+
+/* 默认（横屏矮屏 / 兜底）：舞台填满，面板底部横滑条 */
+.panels {
+  display: flex !important;
+  flex: 0 0 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  gap: 8px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom)) !important;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  height: 132px;
+}
+.panels::-webkit-scrollbar { display: none; }
+.p { flex: 0 0 min(74vw, 320px); height: 116px !important; scroll-snap-align: start; }
+
+/* ---- 右上角控制条 / 状态 ---- */
+.console { top: 8px !important; right: 10px !important; padding: 5px 9px !important; font-size: 10px !important; }
+.music { top: 8px !important; right: 104px !important; padding: 5px 8px !important; font-size: 10px !important; gap: 6px !important; }
+.music input[type=range] { width: 54px !important; }
+.status { right: 10px !important; bottom: 8px !important; }
+.status .big { font-size: 9.5px !important; }
+
+/* ============================================================
+   竖屏：按比例分配 —— 舞台约 56% 高度，面板网格铺满剩余空间
+   ============================================================ */
+@media (orientation: portrait) {
+  .app { grid-template-rows: auto 56% minmax(0, 1fr) !important; }
+  .panels {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* 卡片至少 84px 保证标题+数值可读；总高不够时在面板区内纵向滚动，
+       而不是把卡片压扁。空间充足时 1fr 让卡片等比填满、不留黑 gap。 */
+    grid-auto-rows: minmax(84px, 1fr);
+    gap: 9px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    height: auto !important;
+    min-height: 0;
+    padding: 9px 12px calc(9px + env(safe-area-inset-bottom)) !important;
+  }
+  .panels::-webkit-scrollbar { display: none; }
+  .p { flex: none !important; height: auto !important; min-height: 0; }
+}
+@media (orientation: portrait) and (min-width: 760px) {
+  .panels { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (orientation: portrait) and (min-width: 1200px) {
+  .app { grid-template-rows: auto 55% minmax(0, 1fr) !important; }
+  .panels { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+}
+
+/* ---- 横屏矮屏（手机横放）：舞台填满，面板为底部单行横向滑动条 ----
+   矮屏高度紧张，2 行网格会把卡片压到 ~54px、文字被裁；这里回到
+   「舞台填满 + 底部一行横滑卡片」，卡片高度固定、可左右滑，读起来更清楚。 */
+@media (orientation: landscape) and (max-height: 620px) {
+  .app { grid-template-rows: auto minmax(0, 1fr) auto !important; }
+  .panels {
+    display: flex !important;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x mandatory;
+    height: 124px !important;
+    gap: 8px;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom)) !important;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .panels::-webkit-scrollbar { display: none; }
+  .p { flex: 0 0 min(46vw, 340px) !important; height: 108px !important; min-height: 0; scroll-snap-align: start; }
+}
+
+/* ---- 超窄屏：连音乐滑条都收掉 ---- */
+@media (max-width: 380px) {
+  .music input[type=range], .music .mval { display: none !important; }
+}
+
+/* ============================================================
+   大屏 / 超高分辩率（≥1200px 宽，非矮屏）
+   ------------------------------------------------------------
+   手机档的字号（10~15px）和「1fr 拉伸」卡片在 1536×1966 这类高分屏上
+   会变成「巨卡片 + 小字 + 大片空白」。这里整体放大一档：
+   - 头部 / 标题 / 面板文字 / 音乐按钮按大屏放大，行高与间距同步加大
+   - 面板改为按内容定高的 4 列网格（不再被 1fr 拉成 400px 高的大空框），
+     剩余高度全部留给舞台，底部也留出安全边距
+   - 画布绘制的面板通过 --hl-pane-scale 把坐标系缩小同倍数再放大，
+     字形/线宽跟着变大；代理调度字号上限也由 CSS 变量放宽
+   ============================================================ */
+@media (min-width: 1200px) and (min-height: 700px) {
+  .app { grid-template-rows: auto minmax(0, 1fr) auto !important; }
+
+  header {
+    gap: 22px !important;
+    padding: calc(env(safe-area-inset-top) + 12px) 22px 8px !important;
+    /* 大屏下头部内容能完整放下，去掉右侧渐隐遮罩，避免最后一个 KPI 被淡掉 */
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+  .brand h1 { font-size: 26px !important; letter-spacing: 2px !important; }
+  /* 大屏头部横向空间充足：KPI 均匀铺满剩余宽度，而不是挤在左侧 */
+  .kpi { flex: 1 1 0 !important; min-width: 0; padding: 0 6px !important; }
+  .kpi .k { font-size: 11px !important; letter-spacing: 1.4px !important; }
+  .kpi .v { font-size: 22px !important; }
+  .kpi .seg { left: 0 !important; height: 3px !important; }
+
+  #aix-topbar { top: 14px !important; right: calc(env(safe-area-inset-right) + 16px) !important; }
+  #aix-topbar > #aix-bgm {
+    padding: 7px 14px !important;
+    font-size: 15px !important;
+    border-radius: 6px !important;
+  }
+
+  .panels {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    grid-auto-rows: clamp(190px, 13vh, 270px) !important;
+    gap: 14px !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom)) !important;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .panels::-webkit-scrollbar { display: none; }
+
+  .p {
+    flex: none !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 10px 12px 8px !important;
+    --hl-pane-scale: 1.5;
+    --hl-ag-max-font: 17px;
+    --hl-ag-cell: 11px;
+  }
+  .p h3 {
+    font-size: 15px !important;
+    letter-spacing: 1.8px !important;
+    margin: 0 0 8px !important;
+  }
+  .p .cap { font-size: 12px !important; }
+
+  /* ai-link.js 注入的 .aix-pane 样式在 mobile.css 之后，必须 !important 覆盖 */
+  .aix-pane {
+    left: 14px !important; right: 14px !important;
+    top: 36px !important; bottom: 10px !important;
+    font-size: 14px !important; line-height: 1.45 !important;
+  }
+  .aix-pane .row { gap: 10px !important; }
+
+  /* 思考过程 / 任务计划 */
+  .aix-pane .tp-head { font-size: 13.5px !important; line-height: 1.25 !important; }
+  .aix-pane .tp-bar { height: 3px !important; margin: 5px 0 6px !important; }
+  .aix-pane .tp-list { gap: 3px !important; }
+  .aix-pane .tp-step { font-size: 15px !important; line-height: 1.45 !important; gap: 7px !important; }
+  .aix-pane .tp-step i { width: 10px !important; }
+  .aix-pane .tp-empty { font-size: 14px !important; }
+
+  /* 思考过程（打字机流） */
+  .aix-pane .ss-chips, .aix-hchips { gap: 6px !important; }
+  .aix-pane .ss-chips { margin-bottom: 5px !important; }
+  .aix-pane .ss-chip, .aix-hchips .ss-chip {
+    font-size: 12px !important; line-height: 1.2 !important; padding: 2px 6px !important;
+  }
+  .aix-pane .ss-dot, .aix-hchips .ss-dot { width: 6px !important; height: 6px !important; margin-right: 5px !important; }
+  .aix-pane .ss-text { font-size: 16px !important; line-height: 1.5 !important; }
+  .aix-pane .ss-meta { font-size: 12px !important; margin-top: 5px !important; }
+  .aix-pane .ss-caret { width: 8px !important; height: 14px !important; }
+
+  /* AI 事件流 */
+  .aix-pane .ev { line-height: 1.5 !important; }
+  .aix-pane .ev i { margin-right: 8px !important; }
+  .aix-pane .ev .vb { width: 62px !important; }
+
+  /* 代理调度 */
+  .aix-pane .ag { gap: 7px !important; }
+  .aix-pane .ag .id { flex: 0 0 92px !important; width: 92px !important; }
+  .aix-pane .ag .st { flex: 0 0 66px !important; width: 66px !important; gap: 5px !important; }
+  .aix-pane .ag .pdot { width: 6px !important; height: 6px !important; }
+}
+
+
+/* ============================================================
+   嵌入 iframe（HA 仪表盘网页卡片 / HA App 内嵌等）
+   ------------------------------------------------------------
+   HA Companion App 的 WebView 会把状态栏/刘海 safe-area 传给子 iframe，
+   而宿主已经处理过安全区；若再叠加 env(safe-area-inset-*) 就会在标题上方
+   多出一条大黑边（底部同理）。index.html 头部脚本检测到页面在 iframe 内时
+   给 <html> 加 hl-embedded，这里把安全区清掉，只保留各档原有的基础间距。
+   ============================================================ */
+html.hl-embedded .app {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+html.hl-embedded header {
+  padding-top: 8px !important;
+}
+html.hl-embedded #aix-topbar {
+  right: 10px !important;
+}
+html.hl-embedded .panels {
+  padding-bottom: 9px !important;
+}
+@media (orientation: landscape) and (max-height: 620px) {
+  html.hl-embedded .panels { padding-bottom: 8px !important; }
+}
+@media (min-width: 1200px) and (min-height: 700px) {
+  html.hl-embedded header { padding-top: 12px !important; }
+  html.hl-embedded #aix-topbar { right: 16px !important; }
+  html.hl-embedded .panels { padding-bottom: 12px !important; }
+}

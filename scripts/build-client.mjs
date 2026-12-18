@@ -23,9 +23,22 @@ const sessionState = readFileSync(join(root, 'src/session-state.mjs'), 'utf8')
 const motionSignals = readFileSync(join(root, 'src/motion-signals.mjs'), 'utf8')
   .replace(/^export function applyMotionSignals/m, 'function applyMotionSignals')
 const page = readFileSync(join(root, 'page-html.mjs'), 'utf8')
-const html = JSON.parse(page.slice(page.indexOf('export const PAGE_HTML = ') + 'export const PAGE_HTML = '.length, page.indexOf('\nexport const PAGE_BUILD')).trim())
+function extractConst(name) {
+  const marker = `export const ${name} = `
+  const start = page.indexOf(marker)
+  if (start < 0) throw new Error(`page-html.mjs 缺少 ${name}`)
+  const rest = page.slice(start + marker.length)
+  // 值一直延伸到下一个 'export const' 之前
+  const end = rest.indexOf('\nexport const ')
+  const raw = (end < 0 ? rest : rest.slice(0, end)).trim()
+  return JSON.parse(raw)
+}
+const html = extractConst('PAGE_HTML')
+const htmlMobile = extractConst('PAGE_HTML_MOBILE')
 
 const out = '/* 由 scripts/build-client.mjs 生成，勿手改。源码：src-client/client.src.mjs */\n' +
-  'const PAGE_HTML = ' + JSON.stringify(html) + '\n' + src + '\n' + toolHistory + '\n' + sessionState + '\n' + motionSignals
+  'const PAGE_HTML = ' + JSON.stringify(html) + '\n' +
+  'const PAGE_HTML_MOBILE = ' + JSON.stringify(htmlMobile) + '\n' +
+  src + '\n' + toolHistory + '\n' + sessionState + '\n' + motionSignals
 writeFileSync(join(root, 'client.mjs'), out)
 console.log('client.mjs', out.length, 'bytes')

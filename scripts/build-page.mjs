@@ -170,9 +170,26 @@ html,body{background:#08090b !important}
 
 if (out === html) throw new Error('未找到 wp.js / ai-link.js 脚本标签，结构可能已变')
 
+/* ---------- 移动版：同一套页面 + 移动端 CSS + 移动 viewport/PWA meta ---------- */
+const mobileCssPath = join(dir, 'mobile.css')
+if (!existsSync(mobileCssPath)) throw new Error('缺少 page-src/mobile.css（移动端样式）')
+const mobileCss = readFileSync(mobileCssPath, 'utf8')
+const mobileMeta =
+  '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">' +
+  '<meta name="apple-mobile-web-app-capable" content="yes">' +
+  '<meta name="mobile-web-app-capable" content="yes">' +
+  '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">' +
+  '<meta name="theme-color" content="#08090b">'
+let mobileOut = out
+  // 替换 viewport 为移动版（含 viewport-fit=cover / 禁缩放）并追加 PWA meta
+  .replace(/<meta name="viewport"[^>]*>/i, mobileMeta)
+  // 追加移动端样式（放在 </head> 前，优先级最高）
+  .replace('</head>', `<style>${mobileCss}</style></head>`)
+
 writeFileSync(join(root, 'page-html.mjs'),
   '/* 由 scripts/build-page.mjs 生成，勿手改。来源：docker 版 index.html + wp.js + ai-link.js */\n' +
   'export const PAGE_HTML = ' + JSON.stringify(out) + '\n' +
+  'export const PAGE_HTML_MOBILE = ' + JSON.stringify(mobileOut) + '\n' +
   'export const PAGE_BUILD = ' + JSON.stringify(build) + '\n')
 
-console.log('page-html.mjs ok, build', build, 'size', out.length)
+console.log('page-html.mjs ok, build', build, 'desktop', out.length, 'mobile', mobileOut.length)
