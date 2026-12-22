@@ -34,11 +34,11 @@ function extractConst(name) {
   return JSON.parse(raw)
 }
 const html = extractConst('PAGE_HTML')
-const htmlMobile = extractConst('PAGE_HTML_MOBILE')
+const mobilePatch = extractConst('PAGE_MOBILE_PATCH')
 
 const out = '/* 由 scripts/build-client.mjs 生成，勿手改。源码：src-client/client.src.mjs */\n' +
   'const PAGE_HTML = ' + JSON.stringify(html) + '\n' +
-  'const PAGE_HTML_MOBILE = ' + JSON.stringify(htmlMobile) + '\n' +
+  'const PAGE_MOBILE_PATCH = ' + JSON.stringify(mobilePatch) + '\n' +
   src + '\n' + toolHistory + '\n' + sessionState + '\n' + motionSignals
 writeFileSync(join(root, 'client.mjs'), out)
 console.log('client.mjs', out.length, 'bytes')

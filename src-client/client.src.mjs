@@ -84,6 +84,16 @@ function applyStageTheme(code, stage) {
   return out
 }
 
+// 移动版页面 = 桌面版页面 + 替换 viewport meta + 追加移动端 CSS。
+// 运行时拼装而不是内联第二份完整页面，避免客户端包超过 Studio 的 8 MB 上限。
+function mobileHtml(html) {
+  const patch = typeof PAGE_MOBILE_PATCH === 'object' && PAGE_MOBILE_PATCH ? PAGE_MOBILE_PATCH : null
+  if (!patch || typeof patch.css !== 'string' || typeof patch.meta !== 'string') return html
+  return html
+    .replace(/<meta name="viewport"[^>]*>/i, () => patch.meta)
+    .replace('</head>', () => `<style>${patch.css}</style></head>`)
+}
+
 function pageWithTitle(html, title) {
   const clean = String(title || '').trim()
   if (!clean) return html
@@ -137,7 +147,7 @@ export async function mount(root, ctx) {
     (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches) ||
     Math.min(window.innerWidth || 9999, window.innerHeight || 9999) < 820
   )
-  const baseHtml = (useMobile && typeof PAGE_HTML_MOBILE === 'string') ? PAGE_HTML_MOBILE : PAGE_HTML
+  const baseHtml = useMobile ? mobileHtml(PAGE_HTML) : PAGE_HTML
   const parsed = new DOMParser().parseFromString(pageWithTitle(baseHtml, title), 'text/html')
   const scripts = [...parsed.body.querySelectorAll('script')].map((el) => el.textContent)
   parsed.body.querySelectorAll('script').forEach((el) => el.remove())

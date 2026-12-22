@@ -186,10 +186,18 @@ let mobileOut = out
   // 追加移动端样式（放在 </head> 前，优先级最高）
   .replace('</head>', `<style>${mobileCss}</style></head>`)
 
+// 移动版与桌面版只有 viewport meta 和追加的 CSS 不同。只输出补丁，
+// 让 client.mjs 在运行时拼出移动版，避免把整份页面（含内联音频）重复塞进客户端包。
+const mobilePatch = { meta: mobileMeta, css: mobileCss }
+const derivedMobile = out
+  .replace(/<meta name="viewport"[^>]*>/i, () => mobilePatch.meta)
+  .replace('</head>', () => `<style>${mobilePatch.css}</style></head>`)
+if (derivedMobile !== mobileOut) throw new Error('移动版补丁与完整移动页面不一致')
+
 writeFileSync(join(root, 'page-html.mjs'),
   '/* 由 scripts/build-page.mjs 生成，勿手改。来源：docker 版 index.html + wp.js + ai-link.js */\n' +
   'export const PAGE_HTML = ' + JSON.stringify(out) + '\n' +
-  'export const PAGE_HTML_MOBILE = ' + JSON.stringify(mobileOut) + '\n' +
+  'export const PAGE_MOBILE_PATCH = ' + JSON.stringify(mobilePatch) + '\n' +
   'export const PAGE_BUILD = ' + JSON.stringify(build) + '\n')
 
 console.log('page-html.mjs ok, build', build, 'desktop', out.length, 'mobile', mobileOut.length)
